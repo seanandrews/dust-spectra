@@ -11,8 +11,8 @@ execfile('VLA_flagging.py')
 
 
 # User specifies band and, optionally, specific EB
-band = 'X'
-s_EB = '08_1'
+band = 'U'
+s_EB = '15_1'
 
 
 
@@ -79,15 +79,18 @@ for i in range(len(EB)):
 #    mstransform(vis=pipe_dir + pipe_ms[i] + '.ms', outputvis=init_ms + '.ms',
 #                datacolumn=use_col, field=field_str)
 
-    
+
     # bespoke additional flagging
     print('\n    bespoke flagging ....')
     _ = VLA_flags(init_ms + '.ms')
 
 
+#    sys.exit()
+
 
     ### bootstrap the amplitude scale
     # get median time of the EB and number of SPWs
+    ms = casatools.ms()
     ms.open(init_ms + '.ms')
     med_time = np.median(ms.getdata('TIME')['time'])
     spw_info = ms.getspectralwindowinfo()

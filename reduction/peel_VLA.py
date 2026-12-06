@@ -12,11 +12,10 @@ execfile('reduction_tools.py')
 
 # User specifies band, time-averging bin, sub-bands, and, optionally, 
 # specific EB and specific target
-band = 'X'
+band = 'U'
 timebin = '30s'
-subbands = ['0~7', '8~15', '16~23', '24~31']
-s_EB = '01_1'
-s_targ = 'CWTau'
+s_EB = '15_1'
+s_targ = None
 
 
 
@@ -25,7 +24,15 @@ s_targ = 'CWTau'
 # I/O paths
 proc_dir = '/d4/asha1/dust-spectra/DR/VLA/'
 msout_dir = '/data/sandrews/VLA_LP/final_data/'
-visout_dir = '/data/sandrews/VLA_LP/fluxes/vis_data/'
+
+
+# define the subbands
+if band == 'X':
+    subbands = ['0~7', '8~15', '16~23', '23~31']
+elif band == 'U':
+    subbands = ['36~47', '24~35', '12~23', '0~11']
+else:
+    sys.exit()
 
 
 # list of image extensions (useful for cleanup)
@@ -56,7 +63,7 @@ for i in range(len(EB)):
     EB_dir = proc_dir + prog[i] + EB[i]
     ms = [f.name for f in Path(EB_dir).glob('*.reduced.ms')]
     targs = [f.split('.' + band + '.reduced.ms', 1)[0] for f in ms]
-    msfiles = [proc_dir + EB[i] + f for f in ms]
+    msfiles = [proc_dir + prog[i] + EB[i] + f for f in ms]
 
 
     # select an individual target if specified
@@ -99,8 +106,11 @@ for i in range(len(EB)):
 
 
         # store this time-averaged dataset in secure location
-        os.system('cp -r ' + visa + '.ms ' + \
-                  msout_dir + targs[it] + '.' + EB[i][:-1] + '.selfcal.ms')
+        if not os.path.exists(msout_dir + 'VLA/' + prog[i] + EB[i]):
+            os.system('mkdir ' + msout_dir + 'VLA/' + prog[i] + EB[i])
+        osname = msout_dir + 'VLA/' + prog[i] + EB[i] + targs[it] + '.' + band 
+        os.system('rm -rf ' + osname + '.selfcal.ms')
+        os.system('cp -r ' + visa + '.ms ' + osname + '.selfcal.ms')
 
 
         # get imaging / self-cal information from the target dictionary
@@ -123,8 +133,28 @@ for i in range(len(EB)):
 
 
         # get some useful imaging parameters from the datafile
-        cell, imsize, est_beam, nu_, pb = imparamcalc(msfiles[it], D_ant=25.)
+        cell, imsize, e_beam, nu_, pb = imparamcalc(visa + '.ms', D_ant=25.)
         imsize = int(imscl * imsize)
+
+
+        # make a clean mask (can add background sources with automask)
+        ms = casatools.ms()
+        ms.open(visa + '.ms')
+        tstart_MS = ms.getdata(['time'])['time'][0]
+        ms.close()
+        dt_epoch = mjd_to_decimal_year(tstart_MS) - 2000.
+
+        mrr = str(np.max([round(e_beam * 3, 1), 3.0])) + 'arcsec'
+        if isinstance(src['RA'], list):
+            imask = []
+            for ic in range(len(src['RA'])):
+                mxx, myy = pm_corr(dt_epoch, src['RA'][ic], src['DEC'][ic],
+                                   src['mua'][ic], src['mud'][ic])
+                imask += ["circle[[" + mxx + ", " + myy + "], " + mrr + "]"]
+        else:
+            mxx, myy = pm_corr(dt_epoch, src['RA'], src['DEC'],
+                               src['mua'], src['mud'])
+            imask = "circle[[" + mxx + ", " + myy + "], " + mrr + "]"
 
 
         # full-band imaging: identify peel targets (direct user, or automask)
@@ -132,38 +162,31 @@ for i in range(len(EB)):
               'identify peel targets ....')
         iname = pimg_dir + pref + '.selfcal.tavg'
         for ext in exts: os.system('rm -rf ' + iname + ext)
+
+
+        # shallow clean around target (to ensure it is masked)
         tclean(vis=visa + '.ms', imagename=iname, datacolumn='data',
-               deconvolver='mtmfs', scales=[0], pblimit=pblim,
-               nterms=nterms, weighting='briggs', robust=2.0,
-               imsize=imsize, cell=cell, niter=100000, nsigma=1.0,
-               pbmask=0, interactive=False, usemask=usemask, mask=mask,
-               noisethreshold=nt, lownoisethreshold=lnt, cutthreshold=0.05, 
-               sidelobethreshold=2.0, minbeamfrac=0.1, savemodel='none')
+               deconvolver='mtmfs', scales=[0], pblimit=pblim, nterms=nterms, 
+               weighting='briggs', robust=2.0, imsize=imsize, cell=cell, 
+               niter=100, nsigma=1.0, interactive=False, usemask='user', 
+               mask=imask, pbmask=0, savemodel='modelcolumn')
+
+
+        # deeper clean + add automask for background sources
+        tclean(vis=visa + '.ms', imagename=iname, datacolumn='data',
+               deconvolver='mtmfs', scales=[0], pblimit=pblim, nterms=nterms, 
+               weighting='briggs', robust=2.0, imsize=imsize, cell=cell, 
+               niter=100000, nsigma=1.0, pbmask=0, interactive=False, 
+               usemask=usemask, mask=mask, noisethreshold=nt, 
+               lownoisethreshold=lnt, cutthreshold=0.05, sidelobethreshold=2.0, 
+               minbeamfrac=0.1, restart=True, savemodel='modelcolumn')
         pmask = iname + '.mask'
 
 
-        # generate a target mask (accounting for source proper motion)
-        ms = casatools.ms()
-        ms.open(visa + '.ms')
-        tstart = ms.getdata(['time'])['time'][0]
-        ms.close()
-        dt_epoch = mjd_to_decimal_year(tstart) - 2000.
-
-        mrr = str(round(est_beam * 4, 1)) + 'arcsec'
-        if isinstance(src['RA'], list):
-            t_mask = []
-            for ic in range(len(src['RA'])):
-                mxx, myy = pm_corr(dt_epoch, src['RA'][ic], src['DEC'][ic],
-                                   src['mua'][ic], src['mud'][ic])
-                t_mask += ["circle[[" + mxx + ", " + myy + "], " + mrr + "]"]
-        else:
-            mxx, myy = pm_corr(dt_epoch, src['RA'], src['DEC'],
-                               src['mua'], src['mud'])
-            t_mask = "circle[[" + mxx + ", " + myy + "], " + mrr + "]"
-
+        # form the target mask file in proper format
         targ_mask = pimg_dir + pref + '.targ.mask'
         os.system('rm -rf ' + targ_mask + '*')
-        makemask(mode='copy', inpimage=iname + '.image.tt0', inpmask=t_mask,
+        makemask(mode='copy', inpimage=iname + '.image.tt0', inpmask=imask,
                  output=targ_mask)
 
 
@@ -253,15 +276,13 @@ for i in range(len(EB)):
 
 
         # store a copy of the concatenated file in a secure location
-        oname = msout_dir + targs[it] + '.' + EB[i][:-1] + '.peeled'
-        os.system('rm -rf ' + oname + '.ms')
-        os.system('cp -r ' + fname + '.ms ' + oname + '.ms')
+        os.system('rm -rf ' + osname + '.peeled.ms')
+        os.system('cp -r ' + fname + '.ms ' + osname + '.peeled.ms')
 
 
         # export the peeled visibilities in usable format
-        vname = visout_dir + targs[it] + '.' + EB[i][:-1] + '.peeled'
-        os.system('rm -rf ' + vname + '.vis.npz')
-        export_vis(oname + '.ms', vname + '.vis.npz')
+        os.system('rm -rf ' + osname + '.vis.npz')
+        export_vis(fname + '.ms', osname + '.vis.npz')
 
 
         # image the concatenated peeled MS
@@ -269,7 +290,7 @@ for i in range(len(EB)):
         iname = pimg_dir + pref + '-full.targ_only'
         for ext in exts: os.system('rm -rf ' + iname + ext)
         tclean(vis=fname + '.ms', imagename=iname, datacolumn='data', 
-               deconvolver='mtmfs', scales=[0], pblimit=pblim, nterms=nterms,
+               deconvolver='mtmfs', scales=[0], pblimit=pblim, nterms=2,
                weighting='briggs', robust=2.0, imsize=imsize, cell=cell, 
                interactive=False, niter=100000, nsigma=1.0, usemask='user', 
                mask=targ_mask, pbmask=0, savemodel='none')

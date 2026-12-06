@@ -164,6 +164,18 @@ def export_vis(visname, outname, combine_pol=True):
     freqlist = tb.getcol("CHAN_FREQ")
     tb.close()
 
+    # get phase center coordinates
+    msmd = msmetadata()
+    msmd.open(visname)
+    phase_center = msmd.phasecenter(0)
+    msmd.done()
+    RA_pc = np.degrees(phase_center['m0']['value'])
+    DEC_pc = np.degrees(phase_center['m1']['value'])
+
+    # get some basic information (care only about estimated beam size)
+    _cell, _imsize, _beam, _nu, _PB = imparamcalc(visname)
+
+
     # array shapes!
     # data, flag = [Npol, Nchan, Nvis] 
     # uvw = [3, Nvis] 
@@ -225,7 +237,8 @@ def export_vis(visname, outname, combine_pol=True):
     spw = spw_[wgt_ > 0]
     
     # output to a numpy save file
-    np.savez(outname, u=u, v=v, nu=freqs, Vis=vis, Wgt=wgt, SPW=spw)
+    np.savez(outname, u=u, v=v, nu=freqs, Vis=vis, Wgt=wgt, SPW=spw,
+             RA_pc=RA_pc, DEC_pc=DEC_pc, beam=_beam)
 
     return
 
@@ -237,13 +250,22 @@ def ms_scan_report(msfile, field=None):
     msmd = msmetadata()
     msmd.open(msfile)
 
-    scans = msmd.scansforfield(field)
-    for scan in scans:
-        timestamps = msmd.timesforscan(scan=scan)
-        unique_integrations = len(np.unique(timestamps))
-        print(f"Scan {scan:3d} : {unique_integrations:4d} integrations")
-        exp_time = msmd.exposuretime(scan=scan)
-        print(f"exposure {exp_time['value']}")
+    if field is not None:
+        field = [field]
+    else:
+        field = msmd.fieldnames()
+
+
+    for i in range(len(field)):
+        
+        scans = msmd.scansforfield(field[i])
+        for scan in scans:
+            print(f"for field = {field[i]}")
+            timestamps = msmd.timesforscan(scan=scan)
+            unique_integrations = len(np.unique(timestamps))
+            print(f"Scan {scan:3d} : {unique_integrations:4d} integrations")
+            exp_time = msmd.exposuretime(scan=scan)
+            print(f"exposure {exp_time['value']}")
 
     msmd.close()
 

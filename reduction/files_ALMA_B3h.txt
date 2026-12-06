@@ -1,0 +1,4 @@
+01   science_goal.uid___A001_X3833_X6668/   group.uid___A001_X3833_X6669/   member.uid___A001_X3833_X666a/
+02   science_goal.uid___A001_X3833_X6668/   group.uid___A001_X3833_X666f/   member.uid___A001_X3833_X6670/
+03   science_goal.uid___A001_X3833_X6668/   group.uid___A001_X3833_X666c/   member.uid___A001_X3833_X666d/
+04   science_goal.uid___A001_X3833_X6668/   group.uid___A001_X3833_X6672/   member.uid___A001_X3833_X6673/

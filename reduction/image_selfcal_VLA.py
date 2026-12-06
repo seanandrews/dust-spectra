@@ -11,8 +11,8 @@ execfile('reduction_tools.py')
 
 
 # User specifies band and, optionally, specific EB and specific target
-band = 'X'
-s_EB = '10_1'
+band = 'U'
+s_EB = '15_1'
 s_targ = None
 
 
@@ -51,7 +51,7 @@ for i in range(len(EB)):
     EB_dir = proc_dir + prog[i] + EB[i]
     ms = [f.name for f in Path(EB_dir).glob('*.reduced.ms')]
     targs = [f.split('.' + band + '.reduced.ms', 1)[0] for f in ms]
-    msfiles = [proc_dir + EB[i] + f for f in ms]
+    msfiles = [EB_dir + f for f in ms]
 
 
     # select an individual target if specified
@@ -82,7 +82,8 @@ for i in range(len(EB)):
 
 
         # get imaging / self-cal information from the target dictionary
-        idict = td[targs[it]][band][EB[i][:-1]]
+        src = td[targs[it]]
+        idict = src[band][EB[i][:-1]]
 
 
         # set some defaults for non-specified parameters
@@ -115,19 +116,37 @@ for i in range(len(EB)):
         pref = targs[it] + '.' + band
 
 
+        # copy the dataset into a cont_p0 measurement set for further use
+        os.system('rm -rf ' + self_dir + pref + '*')
+        os.system('rm -rf ' + simg_dir + pref + '*')
+        cont_p0 = self_dir + pref + '.cont_p0'
+        os.system('rm -rf ' + cont_p0 + '.ms')
+        os.system('cp -r ' + msfiles[it] + ' ' + cont_p0 + '.ms')
+
+
+        # make a clean mask for the target (can add bg sources with automask)
+        ms = casatools.ms()
+        ms.open(cont_p0 + '.ms')
+        tstart_MS = ms.getdata(['time'])['time'][0]
+        ms.close()
+        dt_epoch = mjd_to_decimal_year(tstart_MS) - 2000.
+
+        mrr = str(np.max([round(est_beam * 3, 1), 3.0])) + 'arcsec'
+        if isinstance(src['RA'], list):
+            imask = []
+            for ic in range(len(src['RA'])):
+                mxx, myy = pm_corr(dt_epoch, src['RA'][ic], src['DEC'][ic],
+                                   src['mua'][ic], src['mud'][ic])
+                imask += ["circle[[" + mxx + ", " + myy + "], " + mrr + "]"]
+        else:
+            mxx, myy = pm_corr(dt_epoch, src['RA'], src['DEC'],
+                               src['mua'], src['mud'])
+            imask = "circle[[" + mxx + ", " + myy + "], " + mrr + "]"
+
+
+
         ### SELF-CALIBRATION if specified in target dictionary
         if idict['selfcal']:
-
-            # remove any previous self-cal files for tidiness
-            os.system('rm -rf ' + self_dir + pref + '*')
-            os.system('rm -rf ' + simg_dir + pref + '*')
-
-
-            # initialize datafile with a copy
-            cont_p0 = self_dir + pref + '.cont_p0'
-            os.system('rm -rf ' + cont_p0 + '.ms')
-            os.system('cp -r ' + msfiles[it] + ' ' + cont_p0 + '.ms')
-
 
             # define or retrieve some selfcal parameters
             sc_mode = 'MTMFS' if 'sc_mode' not in idict else idict['sc_mode']
@@ -146,6 +165,16 @@ for i in range(len(EB)):
             print('\n        preliminary imaging for self-cal model ....')
             pre_name = simg_dir + pref + '.cont_p0'
             for ext in exts: os.system('rm -rf ' + pre_name + ext)
+
+            # shallow clean around target (to ensure it is masked)
+            tclean(vis=cont_p0 + '.ms', imagename=pre_name, datacolumn='data', 
+                   deconvolver='mtmfs', scales=[0], pblimit=pblim,
+                   nterms=nterms, weighting='briggs', robust=2.0,
+                   imsize=imsize, cell=cell, niter=100, nsigma=1.0, 
+                   pbmask=0, interactive=False, usemask='user', mask=imask,
+                   savemodel='modelcolumn')
+
+            # deeper clean + add automask for background sources
             tclean(vis=cont_p0 + '.ms', imagename=pre_name, datacolumn='data', 
                    deconvolver='mtmfs', scales=[0], pblimit=pblim, 
                    nterms=nterms, weighting='briggs', robust=2.0, 
@@ -153,9 +182,8 @@ for i in range(len(EB)):
                    pbmask=0, interactive=False, usemask=usemask, mask=mask, 
                    noisethreshold=sc_nt, lownoisethreshold=sc_lnt,
                    cutthreshold=0.05, sidelobethreshold=2.0, minbeamfrac=0.1,
-                   savemodel='modelcolumn')
+                   restart=True, savemodel='modelcolumn')
             estimate_SNR(pre_name)
-
 
 
             ### SELF-CAL using models in each individual SPW
@@ -495,17 +523,30 @@ for i in range(len(EB)):
             # make an image
             pre_name = simg_dir + pref + '.cont_p0'
             for ext in exts: os.system('rm -rf ' + pre_name + ext)
-            tclean(vis=msfiles[it], imagename=pre_name, datacolumn='data', 
+
+
+            # shallow clean around target (to ensure it is masked)
+            tclean(vis=cont_p0 + '.ms', imagename=pre_name, datacolumn='data', 
+                   deconvolver='mtmfs', scales=[0], pblimit=pblim,
+                   nterms=2, weighting='briggs', robust=2.0,
+                   imsize=imsize, cell=cell, niter=100, nsigma=1.0, 
+                   interactive=False, usemask='user', mask=imask, pbmask=0., 
+                   savemodel='modelcolumn')
+
+
+            # deeper clean + add automask for background sources
+            tclean(vis=cont_p0 + '.ms', imagename=pre_name, datacolumn='data', 
                    deconvolver='mtmfs', scales=[0], pblimit=pblim, 
                    nterms=2, weighting='briggs', robust=2.0, 
                    imsize=imsize, cell=cell, niter=100000, nsigma=1.0,
                    interactive=False, usemask=usemask, mask=mask, pbmask=0,
                    noisethreshold=nt, lownoisethreshold=lnt, cutthreshold=0.05, 
-                   sidelobethreshold=2.0, minbeamfrac=0.1, savemodel='none')
+                   sidelobethreshold=2.0, minbeamfrac=0.1, restart=True, 
+                   savemodel='modelcolumn')
             estimate_SNR(pre_name)
 
 
             # copy the reduced datafile to the output datafile
             selfcal_ms = EB_dir + pref + '.selfcal'
             os.system('rm -rf ' + selfcal_ms + '.ms')
-            os.system('cp -r ' + msfiles[it] + ' ' + selfcal_ms + '.ms')
+            os.system('cp -r ' + cont_p0 + '.ms ' + selfcal_ms + '.ms')
