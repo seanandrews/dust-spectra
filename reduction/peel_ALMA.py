@@ -12,11 +12,11 @@ execfile('reduction_tools.py')
 
 # User specifies band, program ID, and, optionally, time-averaging bin, 
 # spectral sub-bands, specific EB, and specific target
-band = 'B3h'
+band = 'B4h'
 prog = '2025.1.00321.S'
-timebin = None
-s_EB = '01'
-s_targ = None
+timebin = '6.048s'
+s_EB = '04'
+s_targ = 'ABAur'
 subbands = None
 
 
