@@ -14,8 +14,8 @@ execfile('reduction_tools.py')
 # specific EB and specific target
 band = 'U'
 timebin = '30s'
-s_EB = '15_1'
-s_targ = None
+s_EB = '11_1'
+s_targ = 'FMTau'
 
 
 

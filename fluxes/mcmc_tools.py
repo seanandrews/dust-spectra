@@ -285,8 +285,8 @@ def vis_profile_posteriors(visdata, chain, incl=0, PA=0, duv=1, Ndraws=100,
 
 
     # binned deprojected visibility profile
-    _offx = np.median(chain, axis=0)[-3]
-    _offy = np.median(chain, axis=0)[-2]
+    _offx = np.median(chain, axis=0)[-2]
+    _offy = np.median(chain, axis=0)[-1]
     vp = deproject_vis(dvis, uvbins, incl=incl, PA=PA, offx=_offx, offy=_offy)
 
     # unbinned deprojected visibilities

@@ -11,9 +11,9 @@ execfile('reduction_tools.py')
 
 
 # User specifies band and, optionally, specific EB and specific target
-band = 'U'
-s_EB = '15_1'
-s_targ = None
+band = 'X'
+s_EB = '02_1'
+s_targ = 'CYTau'
 
 
 
