@@ -12,8 +12,8 @@ execfile('reduction_tools.py')
 
 # User specifies band and, optionally, specific EB and specific target
 band = 'X'
-s_EB = '02_1'
-s_targ = 'CYTau'
+s_EB = '05_1'
+s_targ = 'J04334171'
 
 
 
@@ -523,7 +523,6 @@ for i in range(len(EB)):
             # make an image
             pre_name = simg_dir + pref + '.cont_p0'
             for ext in exts: os.system('rm -rf ' + pre_name + ext)
-
 
             # shallow clean around target (to ensure it is masked)
             tclean(vis=cont_p0 + '.ms', imagename=pre_name, datacolumn='data', 

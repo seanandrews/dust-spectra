@@ -244,7 +244,7 @@ def export_vis(visname, outname, combine_pol=True):
 
 
 
-def ms_scan_report(msfile, field=None):
+def ms_scan_report_orig(msfile, field=None):
 
     # open the msfile
     msmd = msmetadata()
@@ -266,6 +266,43 @@ def ms_scan_report(msfile, field=None):
             print(f"Scan {scan:3d} : {unique_integrations:4d} integrations")
             exp_time = msmd.exposuretime(scan=scan)
             print(f"exposure {exp_time['value']}")
+
+    msmd.close()
+
+    return
+
+
+
+def ms_scan_report(msfile, field=None):
+
+    # open the msfile
+    msmd = msmetadata()
+    msmd.open(msfile)
+
+    if field is not None:
+        field = [field]
+    else:
+        field = msmd.fieldnames()
+
+    n_obs = msmd.nobservations()
+    print('Number of observations: ' + str(n_obs))
+
+   
+    exp_times = []
+    integrations = []
+    for i in range(len(field)):
+
+        for j in range(n_obs):
+
+            scans = msmd.scansforfield(field[i], obsid=j)
+
+            for scan in scans:
+                print(f"for field = {field[i]}")
+                timestamps = msmd.timesforscan(scan=scan, obsid=j)
+                uniq_integrations = len(np.unique(timestamps))
+                print(f"Scan {scan:3d} : {uniq_integrations:4d} integrations")
+                exp_time = msmd.exposuretime(scan=scan, obsid=j)
+                print(f"exposure {exp_time['value']}")
 
     msmd.close()
 

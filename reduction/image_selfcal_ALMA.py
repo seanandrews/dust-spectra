@@ -11,10 +11,10 @@ execfile('reduction_tools.py')
 
 
 # User specifies band, program ID, and, optionally, specific EB and/or target
-band = 'B4h'
+band = 'B3h'
 prog = '2025.1.00321.S'
-s_EB = '04'
-s_targ = 'ABAur'
+s_EB = '01'
+s_targ = 'MWC758'
 
 
 

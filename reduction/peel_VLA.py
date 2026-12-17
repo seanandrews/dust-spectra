@@ -12,10 +12,10 @@ execfile('reduction_tools.py')
 
 # User specifies band, time-averging bin, sub-bands, and, optionally, 
 # specific EB and specific target
-band = 'U'
+band = 'X'
 timebin = '30s'
-s_EB = '11_1'
-s_targ = 'FMTau'
+s_EB = '18_1'
+s_targ = 'V836Tau'
 
 
 
@@ -166,7 +166,7 @@ for i in range(len(EB)):
 
         # shallow clean around target (to ensure it is masked)
         tclean(vis=visa + '.ms', imagename=iname, datacolumn='data',
-               deconvolver='mtmfs', scales=[0], pblimit=pblim, nterms=nterms, 
+               deconvolver='mtmfs', scales=[0], pblimit=pblim, nterms=2, 
                weighting='briggs', robust=2.0, imsize=imsize, cell=cell, 
                niter=100, nsigma=1.0, interactive=False, usemask='user', 
                mask=imask, pbmask=0, savemodel='modelcolumn')
@@ -174,7 +174,7 @@ for i in range(len(EB)):
 
         # deeper clean + add automask for background sources
         tclean(vis=visa + '.ms', imagename=iname, datacolumn='data',
-               deconvolver='mtmfs', scales=[0], pblimit=pblim, nterms=nterms, 
+               deconvolver='mtmfs', scales=[0], pblimit=pblim, nterms=2, 
                weighting='briggs', robust=2.0, imsize=imsize, cell=cell, 
                niter=100000, nsigma=1.0, pbmask=0, interactive=False, 
                usemask=usemask, mask=mask, noisethreshold=nt, 
@@ -294,3 +294,156 @@ for i in range(len(EB)):
                weighting='briggs', robust=2.0, imsize=imsize, cell=cell, 
                interactive=False, niter=100000, nsigma=1.0, usemask='user', 
                mask=targ_mask, pbmask=0, savemodel='none')
+
+
+
+
+        ### optional EXTEND of peeling (e.g., if the bright sources require a
+        ### higher noise threshold for clear imaging)
+        epeel = False if 'extend_peel' not in idict else idict['extend_peel']
+        if epeel:
+
+            # set some defaults for non-specified parameters
+            ep_nt = 5 if 'ep_nt' not in idict else idict['ep_nt']
+            ep_lnt = 2 if 'ep_lnt' not in idict else idict['ep_lnt']
+            pbmask = 0 if 'pbmask' not in idict else idict['pbmask']
+
+
+            # full-band imaging: identify EXTRA peel targets
+            print('\n\n\n\n        preliminary full-band imaging to ' + \
+                  'identify EXTRA peel targets ....')
+            iname = pimg_dir + pref + '.pre_extra'
+            for ext in exts: os.system('rm -rf ' + iname + ext)
+
+
+            # shallow clean around target (to ensure it is masked)
+            tclean(vis=fname + '.ms', imagename=iname, datacolumn='data',
+                   deconvolver='mtmfs', scales=[0], pblimit=pblim, nterms=2,
+                   weighting='briggs', robust=2.0, imsize=imsize, cell=cell,
+                   niter=100, nsigma=1.0, interactive=False, usemask='user',
+                   mask=targ_mask, pbmask=0, savemodel='modelcolumn')
+
+
+            # deeper clean + add automask for faint background sources
+            tclean(vis=fname + '.ms', imagename=iname, datacolumn='data',
+                   deconvolver='mtmfs', scales=[0], pblimit=pblim, nterms=2,
+                   weighting='briggs', robust=2.0, imsize=imsize, cell=cell,
+                   niter=100000, nsigma=1.0, pbmask=pbmask, interactive=False,
+                   usemask=usemask, mask=mask, noisethreshold=ep_nt,
+                   lownoisethreshold=ep_lnt, cutthreshold=0.05, 
+                   sidelobethreshold=2.0, minbeamfrac=0.1, restart=True, 
+                   savemodel='modelcolumn')
+            pmask = iname + '.mask'
+
+
+
+            # loop over sub-bands
+            os.system('rm -rf ' + peel_dir + pref + '-sub*.epeel*')
+            for isub in range(len(subbands)):
+
+                # copy over the "target-only" peeled sub-band SPWs
+                sname = peel_dir + pref + '-sub' + str(isub).zfill(2) + \
+                        '.targ_only'
+                ename = peel_dir + pref + '-sub' + str(isub).zfill(2) + \
+                        '.epeel'
+                os.system('cp -r ' + sname + '.ms ' + ename + '.ms')
+
+
+                # image the sub-band to generate a clean model in the peel mask
+                print('\n            imaging with peel mask for sub-band ' + \
+                      band + '-sub' + str(isub).zfill(2) + ' ....')
+                iname = pimg_dir + pref + '-sub' + str(isub).zfill(2) + \
+                        '.epeel'
+                for ext in exts: os.system('rm -rf ' + iname + ext)
+                tclean(vis=ename + '.ms', imagename=iname, datacolumn='data',
+                       deconvolver='mtmfs', scales=[0], pblimit=pblim, 
+                       nterms=2, weighting='briggs', robust=2.0, imsize=imsize, 
+                       cell=cell, niter=100000, nsigma=1.0, pbmask=0, 
+                       interactive=False, usemask='user', mask=pmask, 
+                       savemodel='modelcolumn')
+
+
+                # remove contributions from the target(s) in the clean model
+                os.system('rm -rf ' + iname + '.model.tt0.target-masked')
+                immath(imagename=[iname + '.model.tt0', targ_mask],
+                       outfile=iname + '.model.tt0.target-masked',
+                       imagemd=iname + '.model.tt0',
+                       mode='evalexpr', expr='IM0 * (1 - IM1)')
+
+                os.system('rm -rf ' + iname + '.model.tt1.target-masked')
+                immath(imagename=[iname + '.model.tt1', targ_mask],
+                       outfile=iname + '.model.tt1.target-masked',
+                       imagemd=iname + '.model.tt1',
+                       mode='evalexpr', expr='IM0 * (1 - IM1)')
+
+
+                # insert the modified model into the MS
+                os.system('rm -rf ' + iname + '.model.tt*.save')
+                os.system('mv ' + iname + '.model.tt0 ' + \
+                          iname + '.model.tt0.save')
+                os.system('mv ' + iname + '.model.tt1 ' + \
+                          iname + '.model.tt1.save')
+                tclean(vis=ename + '.ms', imagename=iname, datacolumn='data',
+                       deconvolver='mtmfs', scales=[0], pblimit=pblim, 
+                       nterms=2, weighting='briggs', robust=2.0, imsize=imsize, 
+                       cell=cell, niter=0, interactive=False,
+                       startmodel=[iname + '.model.tt0.target-masked',
+                                   iname + '.model.tt1.target-masked'],
+                       savemodel='modelcolumn')
+
+
+                # subtract the masked model and split out the peeled dataset
+                uvsub(vis=ename + '.ms')
+                os.system('rm -rf ' + ename + '.targ_only.ms')
+                mstransform(vis=ename + '.ms', 
+                            outputvis=ename + '.targ_only.ms',
+                            datacolumn='corrected')
+
+
+                # image the peeled, target-only, sub-band measurement set
+                print('\n            imaging with target mask for peeled ' + \
+                      'sub-band ' + band + '-sub' + str(isub).zfill(2) + \
+                      ' ....')
+                iname = pimg_dir + pref + '-sub' + str(isub).zfill(2) + \
+                        '.epeel.targ_only'
+                for ext in exts: os.system('rm -rf ' + iname + ext)
+                tclean(vis=ename + '.targ_only.ms', imagename=iname,
+                       datacolumn='data', deconvolver='mtmfs', scales=[0],
+                       pblimit=pblim, nterms=2, weighting='briggs', robust=2.0,
+                       imsize=imsize, cell=cell, niter=100000, nsigma=1.0,
+                       interactive=False, usemask='user', mask=targ_mask,
+                       pbmask=0, savemodel='modelcolumn')
+
+
+
+            ### post- extra peel, full-band imaging 
+
+            # concatenate peeled sub-band data into composite file
+            print('\n        combining peeled datasets ....')
+            pre, suff = peel_dir + pref + '-sub', '.epeel.targ_only.ms'
+            snms = [pre + str(j).zfill(2) + suff for j in range(len(subbands))]
+            fname = peel_dir + pref + '-full.epeel.targ_only'
+            os.system('rm -rf ' + fname + '.ms')
+            concat(vis=snms, concatvis=fname + '.ms',
+                   dirtol='0.1arcsec', freqtol='50Hz', copypointing=False)
+
+
+            # store a copy of the concatenated file in a secure location
+            os.system('rm -rf ' + osname + '.peeled.ms')
+            os.system('cp -r ' + fname + '.ms ' + osname + '.peeled.ms')
+
+
+            # export the peeled visibilities in usable format
+            os.system('rm -rf ' + osname + '.vis.npz')
+            export_vis(fname + '.ms', osname + '.vis.npz')
+
+
+            # image the concatenated peeled MS
+            print('\n        imaging the concatenated, peeled dataset ....')
+            iname = pimg_dir + pref + '-full.epeel.targ_only'
+            for ext in exts: os.system('rm -rf ' + iname + ext)
+            tclean(vis=fname + '.ms', imagename=iname, datacolumn='data',
+                   deconvolver='mtmfs', scales=[0], pblimit=pblim, nterms=2,
+                   weighting='briggs', robust=2.0, imsize=imsize, cell=cell,
+                   interactive=False, niter=100000, nsigma=1.0, usemask='user',
+                   mask=targ_mask, pbmask=0, savemodel='none')
